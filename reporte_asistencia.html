@@ -1,0 +1,776 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Control de Asistencia</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.0/package/dist/xlsx.full.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+* { font-family: 'Inter', sans-serif; box-sizing: border-box; }
+body { background: #fafafa; }
+
+.upload-zone { border: 2px dashed #e4e4e7; transition: all .2s; }
+.upload-zone:hover, .upload-zone.drag-over { border-color: #18181b; background: #f4f4f5; }
+.upload-zone.drag-over { transform: scale(1.01); }
+
+.card { background: #fff; border: 1px solid #e4e4e7; border-radius: 12px; }
+.card-hover { transition: all .2s; }
+.card-hover:hover { box-shadow: 0 4px 20px rgba(0,0,0,.08); transform: translateY(-1px); }
+
+.badge { display:inline-flex; align-items:center; gap:4px; padding:2px 9px; border-radius:6px; font-size:11px; font-weight:600; letter-spacing:.02em; white-space:nowrap; }
+.badge-ok    { background:#dcfce7; color:#16a34a; }
+.badge-late  { background:#fee2e2; color:#dc2626; }
+.badge-abs   { background:#f4f4f5; color:#71717a; }
+.badge-rest  { background:#dbeafe; color:#1d4ed8; }
+.badge-avail { background:#fef3c7; color:#b45309; }
+.badge-none  { background:#f4f4f5; color:#a1a1aa; }
+
+.dot { width:7px; height:7px; border-radius:50%; display:inline-block; flex-shrink:0; }
+.dot-ok   { background:#22c55e; }
+.dot-late { background:#ef4444; }
+.dot-abs  { background:#d4d4d8; }
+.dot-rest { background:#60a5fa; }
+
+.kpi-value { font-size:2rem; font-weight:700; line-height:1; }
+.kpi-label { font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.06em; color:#71717a; }
+.kpi-sub   { font-size:12px; color:#a1a1aa; margin-top:4px; }
+
+.fpill { padding:5px 12px; border-radius:8px; font-size:12px; font-weight:500; cursor:pointer; border:1px solid #e4e4e7; background:white; color:#52525b; transition:all .15s; }
+.fpill:hover { background:#f4f4f5; }
+.fpill.active { background:#18181b; color:white; border-color:#18181b; }
+
+.th { font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.05em; color:#71717a; padding:10px 14px; white-space:nowrap; background:#fafafa; }
+.td { padding:11px 14px; font-size:13px; color:#18181b; border-top:1px solid #f4f4f5; white-space:nowrap; }
+tr:hover td { background:#fafafa; }
+.sort-btn { cursor:pointer; user-select:none; }
+.sort-btn:hover { color:#18181b; }
+
+.tab { padding:6px 14px; border-radius:7px; font-size:13px; font-weight:500; cursor:pointer; color:#71717a; transition:all .15s; }
+.tab.active { background:white; color:#18181b; box-shadow:0 1px 3px rgba(0,0,0,.1); }
+
+.gcell { min-width:100px; text-align:center; padding:8px 6px; }
+.gcell-time   { font-size:10px; color:#a1a1aa; margin-bottom:2px; }
+.gcell-arrive { font-size:12px; font-weight:600; }
+.gcell-diff   { font-size:10px; margin-top:2px; font-weight:500; }
+
+.progress-track { height:5px; background:#f4f4f5; border-radius:99px; overflow:hidden; }
+.progress-fill  { height:100%; border-radius:99px; transition:width .6s ease; }
+
+.spin { animation:spin 1s linear infinite; }
+@keyframes spin { to { transform:rotate(360deg); } }
+.fade-in { animation:fadeIn .35s ease-out; }
+@keyframes fadeIn { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
+
+::-webkit-scrollbar { width:5px; height:5px; }
+::-webkit-scrollbar-track { background:#f4f4f5; }
+::-webkit-scrollbar-thumb { background:#d4d4d8; border-radius:3px; }
+
+select { appearance:none; background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24'%3E%3Cpath fill='%2371717a' d='M7 10l5 5 5-5z'/%3E%3C/svg%3E"); background-repeat:no-repeat; background-position:right 8px center; padding-right:28px !important; }
+</style>
+</head>
+<body>
+
+<!-- ══════════════ UPLOAD SCREEN ══════════════ -->
+<div id="uploadScreen" class="min-h-screen flex items-center justify-center p-6">
+  <div class="w-full max-w-md fade-in">
+    <div class="flex items-center gap-3 justify-center mb-8">
+      <div class="w-10 h-10 rounded-xl bg-zinc-900 flex items-center justify-center">
+        <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+        </svg>
+      </div>
+      <div>
+        <h1 class="text-lg font-bold text-zinc-900 leading-none">Control de Asistencia</h1>
+        <p class="text-xs text-zinc-400 mt-0.5">Análisis automático de marcaciones Face ID</p>
+      </div>
+    </div>
+
+    <div class="card p-8 text-center">
+      <div id="dropZone" class="upload-zone rounded-xl p-10 cursor-pointer"
+           onclick="document.getElementById('fileInput').click()"
+           ondragover="onDragOver(event)" ondragleave="onDragLeave(event)" ondrop="onDrop(event)">
+        <div id="uploadIcon" class="flex flex-col items-center gap-3">
+          <div class="w-14 h-14 rounded-2xl bg-zinc-100 flex items-center justify-center">
+            <svg class="w-7 h-7 text-zinc-400" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5"/>
+            </svg>
+          </div>
+          <div>
+            <p class="font-semibold text-zinc-800 text-sm">Arrastra tu archivo Excel aquí</p>
+            <p class="text-xs text-zinc-400 mt-1">o haz clic para seleccionar</p>
+          </div>
+          <span class="text-xs text-zinc-400 bg-zinc-100 px-3 py-1 rounded-full">.xlsx · .xls</span>
+        </div>
+        <div id="uploadLoading" class="hidden flex-col items-center gap-3">
+          <svg class="spin w-10 h-10 text-zinc-400" fill="none" viewBox="0 0 24 24">
+            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/>
+            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
+          </svg>
+          <p class="text-sm text-zinc-500 font-medium">Procesando archivo…</p>
+        </div>
+      </div>
+      <input type="file" id="fileInput" accept=".xlsx,.xls" class="hidden" onchange="handleFileInput(event)">
+      <div class="mt-5 grid grid-cols-3 gap-3 text-center">
+        <div class="bg-zinc-50 rounded-lg p-3">
+          <div class="text-lg font-bold text-zinc-800">5 min</div>
+          <div class="text-xs text-zinc-400 mt-0.5">Gavela</div>
+        </div>
+        <div class="bg-zinc-50 rounded-lg p-3">
+          <div class="text-lg font-bold text-zinc-800">1er reg.</div>
+          <div class="text-xs text-zinc-400 mt-0.5">Por día</div>
+        </div>
+        <div class="bg-zinc-50 rounded-lg p-3">
+          <div class="text-lg font-bold text-zinc-800">Auto</div>
+          <div class="text-xs text-zinc-400 mt-0.5">Matcheo</div>
+        </div>
+      </div>
+      <p class="text-xs text-zinc-400 mt-4">Requiere hoja <strong>record</strong> + hoja de <strong>malla de turno</strong></p>
+    </div>
+    <div id="uploadError" class="hidden mt-3 p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700"></div>
+  </div>
+</div>
+
+<!-- ══════════════ DASHBOARD ══════════════ -->
+<div id="dashboard" class="hidden min-h-screen">
+
+  <!-- Sticky top bar -->
+  <div class="sticky top-0 z-50 bg-white/95 backdrop-blur border-b border-zinc-200 px-6 py-3 flex items-center justify-between">
+    <div class="flex items-center gap-3">
+      <div class="w-7 h-7 rounded-lg bg-zinc-900 flex items-center justify-center">
+        <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+        </svg>
+      </div>
+      <span class="font-semibold text-zinc-900 text-sm">Control de Asistencia</span>
+      <span class="hidden sm:inline text-zinc-300">·</span>
+      <span id="fileLabel" class="hidden sm:inline text-xs text-zinc-400 font-mono truncate max-w-48"></span>
+    </div>
+    <button onclick="resetApp()" class="text-xs text-zinc-400 hover:text-zinc-700 flex items-center gap-1.5 transition-colors">
+      <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
+      </svg>
+      Cambiar archivo
+    </button>
+  </div>
+
+  <div class="max-w-screen-2xl mx-auto px-4 md:px-6 py-6">
+
+    <!-- Filter bar -->
+    <div class="flex items-center gap-2 mb-6 flex-wrap">
+      <div class="relative">
+        <select id="filterAnalyst" onchange="applyFilters()" class="card text-sm text-zinc-700 px-3 py-2 rounded-lg border border-zinc-200 focus:outline-none focus:ring-2 focus:ring-zinc-300 cursor-pointer text-xs">
+          <option value="ALL">Todos los analistas</option>
+        </select>
+      </div>
+      <div class="ml-auto text-xs text-zinc-400" id="filterInfo"></div>
+    </div>
+
+    <!-- KPI Cards -->
+    <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3 mb-5" id="kpiGrid"></div>
+
+    <!-- Charts row -->
+    <div class="grid md:grid-cols-2 xl:grid-cols-5 gap-4 mb-5">
+      <div class="card p-5">
+        <p class="kpi-label mb-4">Distribución</p>
+        <div style="height:190px"><canvas id="chartDonut"></canvas></div>
+      </div>
+      <div class="card p-5 xl:col-span-2">
+        <p class="kpi-label mb-4">Cumplimiento por día</p>
+        <div style="height:190px"><canvas id="chartBar"></canvas></div>
+      </div>
+      <div class="card p-5">
+        <p class="kpi-label mb-4">Score por analista</p>
+        <div style="max-height:210px; overflow-y:auto; padding-right:10px; margin-right:-4px" id="punctualityList"></div>
+      </div>
+      <div class="card p-5">
+        <p class="kpi-label mb-4">A tiempo vs Tarde por analista</p>
+        <div style="max-height:210px; overflow-y:auto; padding-right:10px; margin-right:-4px" id="analystStatusList"></div>
+      </div>
+    </div>
+
+    <!-- Table -->
+    <div class="card">
+      <div class="px-5 py-4 border-b border-zinc-100 flex items-center justify-between flex-wrap gap-3">
+        <div class="flex gap-1 bg-zinc-100 p-1 rounded-lg">
+          <button class="tab active" id="tabDetail" onclick="switchTab('detail')">Detalle</button>
+          <button class="tab" id="tabGrid" onclick="switchTab('grid')">Grilla</button>
+        </div>
+        <div class="flex items-center gap-3 text-xs text-zinc-500">
+          <span class="flex items-center gap-1.5"><span class="dot dot-ok"></span>A tiempo</span>
+          <span class="flex items-center gap-1.5"><span class="dot dot-late"></span>Tarde</span>
+          <span class="flex items-center gap-1.5"><span class="dot dot-abs"></span>Ausente</span>
+          <span class="flex items-center gap-1.5"><span class="dot dot-rest"></span>Descanso</span>
+        </div>
+      </div>
+      <div class="overflow-x-auto" id="tableContainer"></div>
+    </div>
+
+    <p class="text-center text-xs text-zinc-400 mt-4" id="footerText"></p>
+  </div>
+</div>
+
+<script>
+// ══════════════════════════════════════════════════════
+// STATE
+// ══════════════════════════════════════════════════════
+let APP = { results: [], dates: [], stats: {}, fileName: '' };
+let currentAnalystFilter = 'ALL';
+let currentTab = 'detail';
+let sortCol = null, sortDir = 1;
+let charts = {};
+const GRACE_MS = 5 * 60 * 1000;
+
+// ══════════════════════════════════════════════════════
+// UPLOAD
+// ══════════════════════════════════════════════════════
+function onDragOver(e) { e.preventDefault(); document.getElementById('dropZone').classList.add('drag-over'); }
+function onDragLeave() { document.getElementById('dropZone').classList.remove('drag-over'); }
+function onDrop(e) {
+  e.preventDefault();
+  document.getElementById('dropZone').classList.remove('drag-over');
+  if (e.dataTransfer.files[0]) processFile(e.dataTransfer.files[0]);
+}
+function handleFileInput(e) { if (e.target.files[0]) processFile(e.target.files[0]); }
+
+function showLoading(on) {
+  document.getElementById('uploadIcon').classList.toggle('hidden', on);
+  document.getElementById('uploadLoading').classList.toggle('hidden', !on);
+  document.getElementById('uploadLoading').classList.toggle('flex', on);
+}
+
+function processFile(file) {
+  document.getElementById('uploadError').classList.add('hidden');
+  showLoading(true);
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    try {
+      const wb = XLSX.read(e.target.result, { type: 'array', cellDates: true });
+      const parsed = parseWorkbook(wb);
+      APP = { ...parsed, fileName: file.name };
+      renderDashboard();
+    } catch (err) {
+      showLoading(false);
+      const el = document.getElementById('uploadError');
+      el.textContent = 'Error: ' + err.message;
+      el.classList.remove('hidden');
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function resetApp() {
+  document.getElementById('dashboard').classList.add('hidden');
+  document.getElementById('uploadScreen').classList.remove('hidden');
+  document.getElementById('fileInput').value = '';
+  showLoading(false);
+  Object.values(charts).forEach(c => { try { c.destroy(); } catch(e){} });
+  charts = {};
+}
+
+// ══════════════════════════════════════════════════════
+// DATA PROCESSING
+// ══════════════════════════════════════════════════════
+function normalize(text) {
+  if (!text) return '';
+  return String(text).trim()
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase();
+}
+
+function parseScheduleTime(val) {
+  if (!val) return null;
+  const s = String(val).trim().toUpperCase();
+  if (s === 'DESCANSO') return 'DESCANSO';
+  if (s === 'DISPONIBLE') return 'DISPONIBLE';
+  const m = s.match(/^(\d{1,2}):(\d{2})/);
+  if (m) return { h: parseInt(m[1]), m: parseInt(m[2]) };
+  return null;
+}
+
+function findMatch(schedName, nameMap) {
+  const parts = normalize(schedName).split(/\s+/);
+  let best = null, bestScore = 0;
+  for (const [normFull, origFull] of nameMap) {
+    const words = normFull.split(/\s+/);
+    let score = 0;
+    for (const p of parts) {
+      if (words.some(w => w === p || w.startsWith(p) || p.startsWith(w))) score++;
+    }
+    if (score === parts.length && score > bestScore) { best = origFull; bestScore = score; }
+  }
+  return best;
+}
+
+function isoDate(dt) {
+  if (!dt || !(dt instanceof Date)) return null;
+  return dt.getFullYear() + '-' +
+    String(dt.getMonth() + 1).padStart(2, '0') + '-' +
+    String(dt.getDate()).padStart(2, '0');
+}
+
+function parseWorkbook(wb) {
+  const ws1 = wb.Sheets[wb.SheetNames[0]];
+  const rows1 = XLSX.utils.sheet_to_json(ws1, { header: 1, raw: true, defval: null });
+
+  // Build name map and attendance
+  const nameMap = new Map();
+  const attendance = new Map(); // origName -> Map(dateISO -> Date)
+
+  for (let i = 1; i < rows1.length; i++) {
+    const row = rows1[i];
+    const name = row[1];
+    const at = row[5];
+    if (!name || name === 'stranger' || !(at instanceof Date)) continue;
+    const norm = normalize(name);
+    if (!nameMap.has(norm)) nameMap.set(norm, name);
+    const d = isoDate(at);
+    if (!d) continue;
+    if (!attendance.has(name)) attendance.set(name, new Map());
+    const dayMap = attendance.get(name);
+    if (!dayMap.has(d) || at < dayMap.get(d)) dayMap.set(d, at);
+  }
+
+  // Parse schedule
+  const ws2 = wb.Sheets[wb.SheetNames[1]];
+  const rows2 = XLSX.utils.sheet_to_json(ws2, { header: 1, raw: true, defval: null });
+
+  const dateRow = rows2[1] || [];
+  const scheduleDates = [];
+  for (let c = 2; c < dateRow.length; c++) {
+    const v = dateRow[c];
+    scheduleDates.push(v instanceof Date ? isoDate(v) : null);
+  }
+
+  // Only evaluate days that actually have Face ID data
+  let maxFaceDate = null;
+  for (const dayMap of attendance.values())
+    for (const d of dayMap.keys())
+      if (!maxFaceDate || d > maxFaceDate) maxFaceDate = d;
+
+  const allDates = scheduleDates.filter(d => d && (!maxFaceDate || d <= maxFaceDate));
+
+  const results = [];
+  for (let r = 2; r < rows2.length; r++) {
+    const row = rows2[r];
+    if (!row[0]) continue;
+    const dispName = String(row[0]).trim();
+    const funcLabel = row[1] ? String(row[1]).trim() : '';
+    const fullName = findMatch(dispName, nameMap);
+
+    const days = [];
+    for (let idx = 0; idx < scheduleDates.length; idx++) {
+      const dateISO = scheduleDates[idx];
+      if (!dateISO || (maxFaceDate && dateISO > maxFaceDate)) continue;
+      const sched = parseScheduleTime(row[2 + idx] ?? null);
+      const info = { date: dateISO, scheduled: null, arrived: null, status: 'SIN_TURNO', diffMs: null };
+
+      if (sched === 'DESCANSO')   { info.status = 'DESCANSO'; }
+      else if (sched === 'DISPONIBLE') { info.status = 'DISPONIBLE'; }
+      else if (!sched)             { info.status = 'SIN_TURNO'; }
+      else {
+        const [yr, mo, dy] = dateISO.split('-').map(Number);
+        const schedDt = new Date(yr, mo - 1, dy, sched.h, sched.m, 0);
+        info.scheduled = String(sched.h).padStart(2,'0') + ':' + String(sched.m).padStart(2,'0');
+        const arrivedDt = (fullName && attendance.has(fullName)) ? attendance.get(fullName).get(dateISO) : null;
+        if (!arrivedDt) {
+          info.status = 'AUSENTE';
+        } else {
+          info.arrived = arrivedDt.toTimeString().slice(0, 8);
+          const diffMs = arrivedDt.getTime() - schedDt.getTime();
+          info.diffMs = diffMs;
+          info.status = diffMs <= GRACE_MS ? 'A_TIEMPO' : 'TARDE';
+        }
+      }
+      days.push(info);
+    }
+    results.push({ name: dispName, fullName, function: funcLabel, days });
+  }
+
+  // Stats
+  const stats = { A_TIEMPO: 0, TARDE: 0, AUSENTE: 0, DESCANSO: 0, DISPONIBLE: 0, SIN_TURNO: 0 };
+  let lateMs = 0, lateCnt = 0;
+  for (const p of results) for (const d of p.days) {
+    stats[d.status] = (stats[d.status] || 0) + 1;
+    if (d.status === 'TARDE' && d.diffMs != null) { lateMs += d.diffMs; lateCnt++; }
+  }
+  stats.avgLateMs = lateCnt > 0 ? lateMs / lateCnt : 0;
+
+  return { results, dates: allDates, stats };
+}
+
+// ══════════════════════════════════════════════════════
+// RENDER
+// ══════════════════════════════════════════════════════
+function renderDashboard() {
+  document.getElementById('uploadScreen').classList.add('hidden');
+  document.getElementById('dashboard').classList.remove('hidden');
+  document.getElementById('fileLabel').textContent = APP.fileName;
+  currentAnalystFilter = 'ALL';
+  sortCol = null; sortDir = 1;
+  currentTab = 'detail';
+
+  const sel = document.getElementById('filterAnalyst');
+  sel.innerHTML = '<option value="ALL">Todos los analistas</option>';
+  APP.results.forEach(p => {
+    const opt = document.createElement('option');
+    opt.value = p.name; opt.textContent = p.name;
+    sel.appendChild(opt);
+  });
+
+  document.getElementById('tabDetail').classList.add('active');
+  document.getElementById('tabGrid').classList.remove('active');
+
+  renderAll();
+}
+
+function applyFilters() {
+  currentAnalystFilter = document.getElementById('filterAnalyst').value;
+  renderAll();
+}
+
+function getFiltered() {
+  return APP.results.filter(p => {
+    if (currentAnalystFilter !== 'ALL' && p.name !== currentAnalystFilter) return false;
+    return true;
+  });
+}
+
+function renderAll() {
+  const data = getFiltered();
+  renderKPIs(data);
+  renderCharts(data);
+  renderTable(data);
+  document.getElementById('filterInfo').textContent =
+    data.length + ' analistas · ' + data.reduce((a,p) => a + p.days.length, 0) + ' registros';
+  document.getElementById('footerText').textContent =
+    'Generado ' + new Date().toLocaleString('es') + ' · Primer registro del día · Gavela 10 min';
+}
+
+// ── KPIs ─────────────────────────────────────────────
+function renderKPIs(data) {
+  const s = { A_TIEMPO: 0, TARDE: 0, AUSENTE: 0 };
+  let lateMs = 0, lateCnt = 0, earlyMs = 0, earlyCnt = 0;
+  for (const p of data) for (const d of p.days) {
+    if (d.status in s) s[d.status]++;
+    if (d.status === 'TARDE' && d.diffMs != null) { lateMs += d.diffMs; lateCnt++; }
+    if (d.status === 'A_TIEMPO' && d.diffMs != null && d.diffMs < 0) { earlyMs += Math.abs(d.diffMs); earlyCnt++; }
+  }
+  const relevant = s.A_TIEMPO + s.TARDE + s.AUSENTE;
+  const pct = relevant > 0 ? Math.round(s.A_TIEMPO / relevant * 100) : 0;
+  const avgLate = lateCnt > 0 ? Math.round(lateMs / lateCnt / 60000 * 10) / 10 : 0;
+
+  const pctColor = pct >= 80 ? '#16a34a' : pct >= 60 ? '#d97706' : '#dc2626';
+
+  let kpi5, kpi6;
+  if (currentAnalystFilter === 'ALL') {
+    let best = null, worst = null, bScore = -1, wScore = 101;
+    for (const p of data) {
+      const rel = p.days.filter(d => ['A_TIEMPO','TARDE','AUSENTE'].includes(d.status));
+      if (!rel.length) continue;
+      const sc = Math.round(p.days.filter(d => d.status==='A_TIEMPO').length / rel.length * 100);
+      if (sc > bScore) { bScore = sc; best = p.name; }
+      if (sc < wScore) { wScore = sc; worst = p.name; }
+    }
+    kpi5 = { label:'Mejor puntualidad', value: best ? bScore+'%' : '—', color:'#16a34a', sub: best ? best.split(' ')[0] : '' };
+    kpi6 = { label:'Más tardanzas',     value: worst ? wScore+'%' : '—', color:'#dc2626', sub: worst ? worst.split(' ')[0] : '' };
+  } else {
+    const allLate = data.flatMap(p => p.days.filter(d => d.status==='TARDE' && d.diffMs!=null).map(d => d.diffMs));
+    const maxLateMs = allLate.length ? Math.max(...allLate) : null;
+    const maxLate = maxLateMs != null ? Math.floor(maxLateMs/60000)+'m '+Math.floor((maxLateMs%60000)/1000)+'s' : '—';
+    const descansos = data.reduce((a,p) => a + p.days.filter(d=>d.status==='DESCANSO').length, 0);
+    kpi5 = { label:'Peor tardanza',  value: maxLate,     color:'#dc2626', sub: allLate.length ? 'máximo en un día' : 'sin tardanzas' };
+    kpi6 = { label:'Días descanso',  value: descansos,   color:'#3b82f6', sub: 'en el período' };
+  }
+
+  const kpis = [
+    { label:'Puntualidad', value: pct+'%', color: pctColor, sub: `${s.A_TIEMPO} de ${relevant} turnos` },
+    { label:'A Tiempo',    value: s.A_TIEMPO, color:'#16a34a', sub:'marcaciones puntuales' },
+    { label:'Tardanzas',   value: s.TARDE, color:'#dc2626', sub: lateCnt ? avgLate+'m promedio tarde' : 'sin tardanzas' },
+    { label:'Ausencias',   value: s.AUSENTE, color:'#52525b', sub:'sin registro en turno' },
+    kpi5,
+    kpi6,
+  ];
+
+  document.getElementById('kpiGrid').innerHTML = kpis.map(k => `
+    <div class="card card-hover p-4 fade-in">
+      <p class="kpi-label">${k.label}</p>
+      <p class="kpi-value mt-2" style="color:${k.color}">${k.value}</p>
+      <p class="kpi-sub">${k.sub}</p>
+    </div>`).join('');
+}
+
+// ── Charts ───────────────────────────────────────────
+function renderCharts(data) {
+  Object.values(charts).forEach(c => { try { c.destroy(); } catch(e){} });
+  charts = {};
+
+  // Donut
+  const s = { A_TIEMPO:0, TARDE:0, AUSENTE:0, DESCANSO:0 };
+  for (const p of data) for (const d of p.days) { if (d.status in s) s[d.status]++; }
+  charts.donut = new Chart(document.getElementById('chartDonut'), {
+    type: 'doughnut',
+    data: { labels:['A tiempo','Tarde','Ausente','Descanso'],
+      datasets:[{ data:[s.A_TIEMPO,s.TARDE,s.AUSENTE,s.DESCANSO],
+        backgroundColor:['#22c55e','#ef4444','#d4d4d8','#60a5fa'], borderWidth:0, hoverOffset:5 }] },
+    options:{ cutout:'72%', plugins:{ legend:{ position:'bottom', labels:{ boxWidth:8, font:{size:11}, padding:8 } } }, maintainAspectRatio:false }
+  });
+
+  // Stacked bar by day
+  const dayMap = {};
+  APP.dates.forEach(d => { dayMap[d] = { ok:0, late:0, abs:0 }; });
+  for (const p of data) for (const d of p.days) {
+    if (!dayMap[d.date]) continue;
+    if (d.status==='A_TIEMPO') dayMap[d.date].ok++;
+    else if (d.status==='TARDE') dayMap[d.date].late++;
+    else if (d.status==='AUSENTE') dayMap[d.date].abs++;
+  }
+  const dayLabels = APP.dates.map(d => { const dt=new Date(d+'T12:00:00'); return dt.toLocaleDateString('es',{weekday:'short',day:'numeric'}); });
+  charts.bar = new Chart(document.getElementById('chartBar'), {
+    type:'bar',
+    data:{ labels:dayLabels, datasets:[
+      { label:'A tiempo', data:APP.dates.map(d=>dayMap[d]?.ok||0), backgroundColor:'#22c55e', borderRadius:3 },
+      { label:'Tarde',    data:APP.dates.map(d=>dayMap[d]?.late||0), backgroundColor:'#ef4444', borderRadius:3 },
+      { label:'Ausente',  data:APP.dates.map(d=>dayMap[d]?.abs||0), backgroundColor:'#e4e4e7', borderRadius:3 }
+    ]},
+    options:{ plugins:{ legend:{ labels:{ boxWidth:8, font:{size:11}, padding:8 } } },
+      scales:{ x:{ stacked:true, grid:{display:false} }, y:{ stacked:true, ticks:{stepSize:1} } },
+      maintainAspectRatio:false }
+  });
+
+  // Punctuality bars (custom HTML)
+  const scores = data.map(p => {
+    const rel = p.days.filter(d => ['A_TIEMPO','TARDE','AUSENTE'].includes(d.status));
+    return { name:p.name, score: rel.length ? Math.round(p.days.filter(d=>d.status==='A_TIEMPO').length/rel.length*100) : null };
+  }).filter(x=>x.score!==null).sort((a,b)=>b.score-a.score);
+
+  document.getElementById('punctualityList').innerHTML = scores.map(s => {
+    const c = s.score>=80?'#22c55e':s.score>=60?'#f59e0b':'#ef4444';
+    return `<div class="mb-3">
+      <div class="flex justify-between mb-1">
+        <span class="text-xs text-zinc-700 font-medium truncate max-w-[130px]">${s.name.split(' ')[0]}</span>
+        <span class="text-xs font-bold" style="color:${c}">${s.score}%</span>
+      </div>
+      <div class="progress-track"><div class="progress-fill" style="width:${s.score}%;background:${c}"></div></div>
+    </div>`;
+  }).join('');
+
+  // A tiempo vs Tarde por analista — HTML scrollable list
+  const analystStatus = data.map(p => ({
+    name: p.name.split(' ')[0],
+    ok:   p.days.filter(d => d.status === 'A_TIEMPO').length,
+    late: p.days.filter(d => d.status === 'TARDE').length,
+  })).filter(d => d.ok + d.late > 0).sort((a,b) => b.late - a.late);
+
+  document.getElementById('analystStatusList').innerHTML = analystStatus.map(d => {
+    const total = d.ok + d.late;
+    const okPct  = Math.round(d.ok   / total * 100);
+    const latePct = Math.round(d.late / total * 100);
+    return `<div class="mb-3">
+      <div class="flex justify-between mb-1">
+        <span class="text-xs text-zinc-700 font-medium truncate max-w-[110px]">${d.name}</span>
+        <span class="text-xs text-zinc-400 font-mono"><span class="text-emerald-600 font-semibold">${d.ok}</span> / <span class="text-red-500 font-semibold">${d.late}</span></span>
+      </div>
+      <div class="flex h-1.5 rounded-full overflow-hidden bg-zinc-100">
+        ${okPct   > 0 ? `<div style="width:${okPct}%;background:#22c55e" class="transition-all duration-500"></div>` : ''}
+        ${latePct > 0 ? `<div style="width:${latePct}%;background:#ef4444" class="transition-all duration-500"></div>` : ''}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+// ── Table ────────────────────────────────────────────
+function switchTab(tab) {
+  currentTab = tab;
+  document.getElementById('tabDetail').classList.toggle('active', tab==='detail');
+  document.getElementById('tabGrid').classList.toggle('active', tab==='grid');
+  renderTable(getFiltered());
+}
+
+function fmtMs(ms) {
+  const abs = Math.abs(ms);
+  const h   = Math.floor(abs / 3600000);
+  const m   = Math.floor((abs % 3600000) / 60000);
+  const s   = Math.floor((abs % 60000) / 1000);
+  return h > 0 ? `${h}h ${m}m ${s}s` : `${m}m ${s}s`;
+}
+
+// Raw diff (used in grid cells for early/on-time display)
+function fmtDiff(diffMs) {
+  if (diffMs == null) return '—';
+  return (diffMs >= 0 ? '+' : '-') + fmtMs(diffMs);
+}
+
+// Net late diff: subtract grace period (only meaningful for TARDE)
+function fmtNetLate(diffMs) {
+  if (diffMs == null) return '—';
+  const net = diffMs - GRACE_MS;
+  return net > 0 ? '+' + fmtMs(net) : '—';
+}
+
+function netLateTotal(rows) {
+  const total = rows
+    .filter(r => r.status === 'TARDE' && r.diffMs != null)
+    .reduce((a, r) => a + Math.max(0, r.diffMs - GRACE_MS), 0);
+  return total > 0 ? fmtMs(total) : '0m 0s';
+}
+
+function diffColor(diffMs) {
+  if (diffMs == null) return '#a1a1aa';
+  if (diffMs <= 0) return '#16a34a';
+  if (diffMs <= GRACE_MS) return '#d97706';
+  return '#dc2626';
+}
+
+const BADGE = {
+  A_TIEMPO:  `<span class="badge badge-ok"><span class="dot dot-ok"></span>A tiempo</span>`,
+  TARDE:     `<span class="badge badge-late"><span class="dot dot-late"></span>Tarde</span>`,
+  AUSENTE:   `<span class="badge badge-abs"><span class="dot dot-abs"></span>Ausente</span>`,
+  DESCANSO:  `<span class="badge badge-rest"><span class="dot dot-rest"></span>Descanso</span>`,
+  DISPONIBLE:`<span class="badge badge-avail">Disponible</span>`,
+  SIN_TURNO: `<span class="badge badge-none">—</span>`,
+};
+
+function renderTable(data) {
+  if (currentTab === 'detail') renderDetail(data);
+  else renderGrid(data);
+}
+
+function renderDetail(data) {
+  let rows = [];
+  for (const p of data) for (const d of p.days) {
+    if (d.status === 'SIN_TURNO') continue;
+    rows.push({ ...d, pName: p.name, pFunc: p.function });
+  }
+  if (sortCol) {
+    rows.sort((a,b) => {
+      let av = sortCol==='diffMs' ? (a.diffMs??Infinity) : (a[sortCol]??'');
+      let bv = sortCol==='diffMs' ? (b.diffMs??Infinity) : (b[sortCol]??'');
+      return av < bv ? -sortDir : av > bv ? sortDir : 0;
+    });
+  }
+  const SH = (col,label) => `<th class="th sort-btn" onclick="sortTable('${col}')">${label}&nbsp;${sortCol===col?(sortDir>0?'↑':'↓'):'<span class=\\"text-zinc-300\\">↕</span>'}</th>`;
+
+  const lateRows = rows.filter(r => r.status === 'TARDE');
+  const totalNet = netLateTotal(rows);
+
+  document.getElementById('tableContainer').innerHTML = `
+    <table class="w-full">
+      <thead><tr>
+        ${SH('pName','Analista')}
+        <th class="th hidden lg:table-cell">Función</th>
+        ${SH('date','Fecha')}
+        ${SH('scheduled','Turno')}
+        ${SH('arrived','Llegó')}
+        ${SH('diffMs','Tarde neto')}
+        ${SH('status','Estado')}
+      </tr></thead>
+      <tbody>
+        ${rows.length ? rows.map(r => {
+          const dt = new Date(r.date+'T12:00:00');
+          const dateStr = dt.toLocaleDateString('es',{weekday:'short',day:'numeric',month:'short'});
+          const netDiff = r.status === 'TARDE' ? fmtNetLate(r.diffMs) : fmtDiff(r.diffMs);
+          const dc = diffColor(r.diffMs);
+          const arrivedFmt = r.arrived ? `<span class="font-mono font-semibold">${r.arrived}</span>` : '<span class="text-zinc-300">—</span>';
+          return `<tr>
+            <td class="td font-medium">${r.pName}</td>
+            <td class="td text-zinc-400 text-xs hidden lg:table-cell">${r.pFunc}</td>
+            <td class="td">${dateStr}</td>
+            <td class="td font-mono text-zinc-600">${r.scheduled || '—'}</td>
+            <td class="td">${arrivedFmt}</td>
+            <td class="td font-mono font-semibold" style="color:${dc}">${netDiff}</td>
+            <td class="td">${BADGE[r.status]||''}</td>
+          </tr>`;
+        }).join('') : `<tr><td colspan="7" class="td text-center text-zinc-400 py-10">Sin resultados</td></tr>`}
+      </tbody>
+      <tfoot>
+        <tr class="bg-zinc-50 border-t-2 border-zinc-200">
+          <td colspan="5" class="td text-right text-xs font-semibold text-zinc-500 pr-4">
+            Total tiempo tarde neto (${lateRows.length} días tarde):
+          </td>
+          <td class="td font-bold text-red-600 font-mono">${totalNet}</td>
+          <td class="td"></td>
+        </tr>
+      </tfoot>
+    </table>`;
+}
+
+function renderGrid(data) {
+  const hdrs = APP.dates.map(d => {
+    const dt = new Date(d+'T12:00:00');
+    return { dow: dt.toLocaleDateString('es',{weekday:'short'}), day: dt.toLocaleDateString('es',{day:'numeric',month:'short'}) };
+  });
+
+  document.getElementById('tableContainer').innerHTML = `
+    <table class="w-full text-xs">
+      <thead><tr>
+        <th class="th text-left px-5 sticky left-0 bg-zinc-50 z-10">Analista</th>
+        <th class="th hidden md:table-cell text-left">Función</th>
+        ${hdrs.map(h=>`<th class="th text-center"><div class="font-semibold text-zinc-600">${h.dow}</div><div class="text-zinc-400 font-normal">${h.day}</div></th>`).join('')}
+        <th class="th text-center">Score</th>
+        <th class="th text-center">Total tarde</th>
+      </tr></thead>
+      <tbody>
+        ${data.map(p => {
+          const rel = p.days.filter(d => ['A_TIEMPO','TARDE','AUSENTE'].includes(d.status));
+          const sc = rel.length ? Math.round(p.days.filter(d=>d.status==='A_TIEMPO').length/rel.length*100) : null;
+          const sc_c = sc==null?'#a1a1aa':sc>=80?'#16a34a':sc>=60?'#d97706':'#dc2626';
+          const personNet = p.days.filter(d=>d.status==='TARDE'&&d.diffMs!=null).reduce((a,d)=>a+Math.max(0,d.diffMs-GRACE_MS),0);
+          return `<tr>
+            <td class="td font-medium sticky left-0 bg-white z-10 px-5 text-sm">${p.name}</td>
+            <td class="td text-zinc-400 hidden md:table-cell">${p.function}</td>
+            ${p.days.filter(d=>APP.dates.includes(d.date)).map(d => {
+              let bg = '#fafafa', inner = '<span class="text-zinc-300">—</span>';
+              if (d.status==='A_TIEMPO') {
+                bg='#f0fdf4';
+                inner=`<div class="gcell-time">${d.scheduled}</div><div class="gcell-arrive" style="color:#16a34a">${d.arrived?.slice(0,5)}</div><div class="gcell-diff" style="color:#22c55e">${fmtDiff(d.diffMs)}</div>`;
+              } else if (d.status==='TARDE') {
+                bg='#fef2f2';
+                inner=`<div class="gcell-time">${d.scheduled}</div><div class="gcell-arrive" style="color:#dc2626">${d.arrived?.slice(0,5)}</div><div class="gcell-diff" style="color:#ef4444">${fmtDiff(d.diffMs)}</div>`;
+              } else if (d.status==='AUSENTE') {
+                bg='#f9fafb';
+                inner=`<div class="gcell-time">${d.scheduled}</div><div class="gcell-arrive text-zinc-400">Sin reg.</div>`;
+              } else if (d.status==='DESCANSO') {
+                bg='#eff6ff';
+                inner=`<div style="color:#60a5fa" class="font-medium">Descanso</div>`;
+              } else if (d.status==='DISPONIBLE') {
+                bg='#fffbeb';
+                inner=`<div style="color:#f59e0b" class="font-medium">Disponible</div>`;
+              }
+              return `<td style="background:${bg}" class="border-l border-white"><div class="gcell">${inner}</div></td>`;
+            }).join('')}
+            <td class="td text-center font-bold" style="color:${sc_c}">${sc!=null?sc+'%':'—'}</td>
+            <td class="td text-center font-mono font-semibold text-red-500">${personNet>0?fmtMs(personNet):'—'}</td>
+          </tr>`;
+        }).join('')}
+      </tbody>
+      <tfoot>
+        <tr class="bg-zinc-50 border-t-2 border-zinc-200">
+          <td class="td font-semibold text-xs text-zinc-500 px-5 sticky left-0 bg-zinc-50">Total tarde neto</td>
+          <td class="td hidden md:table-cell"></td>
+          ${APP.dates.map(date => {
+            const dayNet = data.reduce((a,p) => {
+              const d = p.days.find(x=>x.date===date);
+              return a + (d&&d.status==='TARDE'&&d.diffMs!=null ? Math.max(0,d.diffMs-GRACE_MS) : 0);
+            }, 0);
+            return `<td class="td text-center font-mono text-xs font-semibold text-red-400">${dayNet>0?fmtMs(dayNet):'—'}</td>`;
+          }).join('')}
+          <td class="td"></td>
+          <td class="td font-mono font-bold text-red-600 text-center">${netLateTotal(data.flatMap(p=>p.days))}</td>
+        </tr>
+      </tfoot>
+    </table>`;
+}
+
+function sortTable(col) {
+  sortDir = sortCol === col ? sortDir * -1 : 1;
+  sortCol = col;
+  renderTable(getFiltered());
+}
+</script>
+</body>
+</html>
