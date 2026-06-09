@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: control-asistencia
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn server:app
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: asistencia-db
+          property: connectionString
+
+databases:
+  - name: asistencia-db
+    plan: free
