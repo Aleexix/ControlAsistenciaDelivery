@@ -6,7 +6,6 @@
 <title>Control de Asistencia</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-<script src="https://cdn.sheetjs.com/xlsx-0.20.0/package/dist/xlsx.full.min.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -70,6 +69,19 @@ tr:hover td { background:#fafafa; }
 ::-webkit-scrollbar-thumb { background:#d4d4d8; border-radius:3px; }
 
 select { appearance:none; background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24'%3E%3Cpath fill='%2371717a' d='M7 10l5 5 5-5z'/%3E%3C/svg%3E"); background-repeat:no-repeat; background-position:right 8px center; padding-right:28px !important; }
+
+/* Calendar */
+.cal-popup { position:absolute; top:calc(100% + 6px); left:0; z-index:200; min-width:300px; box-shadow:0 8px 30px rgba(0,0,0,.12); }
+.cal-day { width:36px; height:36px; border-radius:8px; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:500; cursor:pointer; transition:all .12s; user-select:none; }
+.cal-day.other-month { color:#d4d4d8; }
+.cal-day.unavailable { color:#d4d4d8; cursor:default; }
+.cal-day.available { color:#18181b; }
+.cal-day.available:hover { background:#f4f4f5; }
+.cal-day.in-range { background:#f4f4f5; border-radius:0; color:#18181b; }
+.cal-day.range-start { background:#18181b !important; color:white !important; border-radius:8px 0 0 8px; }
+.cal-day.range-end   { background:#18181b !important; color:white !important; border-radius:0 8px 8px 0; }
+.cal-day.range-single { background:#18181b !important; color:white !important; border-radius:8px; }
+.cal-day.today { outline:1.5px solid #a1a1aa; }
 </style>
 </head>
 <body>
@@ -100,8 +112,8 @@ select { appearance:none; background-image:url("data:image/svg+xml,%3Csvg xmlns=
             </svg>
           </div>
           <div>
-            <p class="font-semibold text-zinc-800 text-sm">Arrastra tu archivo Excel aquí</p>
-            <p class="text-xs text-zinc-400 mt-1">o haz clic para seleccionar</p>
+            <p class="font-semibold text-zinc-800 text-sm">Arrastra el Excel aquí para cargar</p>
+            <p class="text-xs text-zinc-400 mt-1">Los datos se acumulan automáticamente</p>
           </div>
           <span class="text-xs text-zinc-400 bg-zinc-100 px-3 py-1 rounded-full">.xlsx · .xls</span>
         </div>
@@ -148,13 +160,22 @@ select { appearance:none; background-image:url("data:image/svg+xml,%3Csvg xmlns=
       <span class="font-semibold text-zinc-900 text-sm">Control de Asistencia</span>
       <span class="hidden sm:inline text-zinc-300">·</span>
       <span id="fileLabel" class="hidden sm:inline text-xs text-zinc-400 font-mono truncate max-w-48"></span>
+      <span id="dateRangeLabel" class="hidden sm:inline text-xs bg-zinc-100 text-zinc-500 px-2 py-0.5 rounded-md"></span>
     </div>
-    <button onclick="resetApp()" class="text-xs text-zinc-400 hover:text-zinc-700 flex items-center gap-1.5 transition-colors">
-      <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
-      </svg>
-      Cambiar archivo
-    </button>
+    <div class="flex items-center gap-3">
+      <button onclick="confirmReset()" class="text-xs text-zinc-400 hover:text-red-500 flex items-center gap-1.5 transition-colors">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+        </svg>
+        Limpiar historial
+      </button>
+      <button onclick="showUpload()" class="text-xs text-zinc-400 hover:text-zinc-700 flex items-center gap-1.5 transition-colors">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
+        </svg>
+        Agregar Excel
+      </button>
+    </div>
   </div>
 
   <div class="max-w-screen-2xl mx-auto px-4 md:px-6 py-6">
@@ -166,6 +187,47 @@ select { appearance:none; background-image:url("data:image/svg+xml,%3Csvg xmlns=
           <option value="ALL">Todos los analistas</option>
         </select>
       </div>
+
+      <!-- Date range picker -->
+      <div class="relative" id="calWrapper">
+        <button id="calBtn" onclick="toggleCalendar(event)"
+          class="card flex items-center gap-2 px-3 py-2 rounded-lg border border-zinc-200 hover:bg-zinc-50 transition-colors text-xs text-zinc-600 font-medium">
+          <svg class="w-3.5 h-3.5 text-zinc-400 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+          </svg>
+          <span id="calLabel">Todas las fechas</span>
+          <svg class="w-3 h-3 text-zinc-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/>
+          </svg>
+        </button>
+        <!-- Calendar popup -->
+        <div id="calPopup" class="hidden cal-popup card p-4">
+          <div class="flex items-center justify-between mb-3">
+            <button onclick="calNav(-1)" class="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-zinc-100 transition-colors text-zinc-500">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+            </button>
+            <span id="calMonthLabel" class="text-sm font-semibold text-zinc-800"></span>
+            <button onclick="calNav(1)" class="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-zinc-100 transition-colors text-zinc-500">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+            </button>
+          </div>
+          <div class="grid grid-cols-7 mb-1">
+            <div class="text-center text-xs text-zinc-400 font-medium py-1">Lu</div>
+            <div class="text-center text-xs text-zinc-400 font-medium py-1">Ma</div>
+            <div class="text-center text-xs text-zinc-400 font-medium py-1">Mi</div>
+            <div class="text-center text-xs text-zinc-400 font-medium py-1">Ju</div>
+            <div class="text-center text-xs text-zinc-400 font-medium py-1">Vi</div>
+            <div class="text-center text-xs text-zinc-400 font-medium py-1">Sá</div>
+            <div class="text-center text-xs text-zinc-400 font-medium py-1">Do</div>
+          </div>
+          <div id="calGrid" class="grid grid-cols-7 gap-y-0.5"></div>
+          <div class="mt-3 pt-3 border-t border-zinc-100 flex items-center justify-between">
+            <span id="calRangeHint" class="text-xs text-zinc-400">Selecciona fecha inicio</span>
+            <button onclick="clearDateFilter()" class="text-xs text-zinc-400 hover:text-zinc-700 transition-colors">Limpiar</button>
+          </div>
+        </div>
+      </div>
+
       <div class="ml-auto text-xs text-zinc-400" id="filterInfo"></div>
     </div>
 
@@ -224,9 +286,155 @@ let sortCol = null, sortDir = 1;
 let charts = {};
 const GRACE_MS = 5 * 60 * 1000;
 
+// Date filter
+let dateFrom = null, dateTo = null;
+let calYear = null, calMonth = null;
+let calSelecting = 'from'; // 'from' | 'to'
+
+function getFilteredDates() {
+  return APP.dates.filter(d => (!dateFrom || d >= dateFrom) && (!dateTo || d <= dateTo));
+}
+
+// ── Calendar ──────────────────────────────────────────
+function toggleCalendar(e) {
+  e.stopPropagation();
+  const popup = document.getElementById('calPopup');
+  if (popup.classList.contains('hidden')) {
+    if (!calYear && APP.dates.length) {
+      const first = APP.dates[0].split('-');
+      calYear = parseInt(first[0]); calMonth = parseInt(first[1]) - 1;
+    }
+    renderCalendar();
+    popup.classList.remove('hidden');
+    setTimeout(() => document.addEventListener('click', closeCal, {once:true}), 0);
+  } else {
+    popup.classList.add('hidden');
+  }
+}
+
+function closeCal() { document.getElementById('calPopup').classList.add('hidden'); }
+
+function calNav(dir) {
+  calMonth += dir;
+  if (calMonth > 11) { calMonth = 0; calYear++; }
+  if (calMonth < 0)  { calMonth = 11; calYear--; }
+  renderCalendar();
+}
+
+function renderCalendar() {
+  const MONTHS_ES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+  document.getElementById('calMonthLabel').textContent = MONTHS_ES[calMonth] + ' ' + calYear;
+
+  const availableSet = new Set(APP.dates);
+  const today = new Date().toISOString().slice(0,10);
+
+  // First day of month (Mon=0 grid)
+  const firstDay = new Date(calYear, calMonth, 1);
+  const startDow = (firstDay.getDay() + 6) % 7; // Mon-based
+  const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+  const daysInPrev  = new Date(calYear, calMonth, 0).getDate();
+
+  const cells = [];
+  // Prev month trailing days
+  for (let i = startDow - 1; i >= 0; i--)
+    cells.push({ day: daysInPrev - i, month: calMonth - 1, year: calYear, other: true });
+  // Current month
+  for (let d = 1; d <= daysInMonth; d++)
+    cells.push({ day: d, month: calMonth, year: calYear, other: false });
+  // Next month leading days
+  while (cells.length % 7 !== 0)
+    cells.push({ day: cells.length - startDow - daysInMonth + 1, month: calMonth + 1, year: calYear, other: true });
+
+  const grid = document.getElementById('calGrid');
+  grid.innerHTML = cells.map(c => {
+    const iso = `${c.year}-${String(c.month+1).padStart(2,'0')}-${String(c.day).padStart(2,'0')}`;
+    const avail = availableSet.has(iso);
+    const isToday = iso === today;
+
+    let cls = 'cal-day ';
+    if (c.other)       cls += 'other-month ';
+    else if (!avail)   cls += 'unavailable ';
+    else               cls += 'available ';
+    if (isToday)       cls += 'today ';
+
+    // Range highlight
+    if (dateFrom && dateTo) {
+      if (iso === dateFrom && iso === dateTo) cls += 'range-single ';
+      else if (iso === dateFrom)             cls += 'range-start ';
+      else if (iso === dateTo)               cls += 'range-end ';
+      else if (iso > dateFrom && iso < dateTo) cls += 'in-range ';
+    } else if (dateFrom && iso === dateFrom) cls += 'range-single ';
+
+    const clickable = avail && !c.other;
+    return `<div class="${cls.trim()}" ${clickable ? `onclick="onDayClick('${iso}')"` : ''}>${c.day}</div>`;
+  }).join('');
+
+  // Hint text
+  const hint = document.getElementById('calRangeHint');
+  if (!dateFrom)               hint.textContent = 'Selecciona fecha inicio';
+  else if (!dateTo)            hint.textContent = `Desde ${fmtDateShort(dateFrom)} → selecciona fin`;
+  else                         hint.textContent = `${fmtDateShort(dateFrom)} → ${fmtDateShort(dateTo)}`;
+}
+
+function onDayClick(iso) {
+  if (!dateFrom || (dateFrom && dateTo)) {
+    // Start new selection
+    dateFrom = iso; dateTo = null; calSelecting = 'to';
+  } else {
+    // Second click = end date
+    if (iso < dateFrom) { dateTo = dateFrom; dateFrom = iso; }
+    else                  dateTo = iso;
+    calSelecting = 'from';
+  }
+  renderCalendar();
+  updateCalBtn();
+  if (dateFrom && dateTo) {
+    // Auto-apply after both selected, keep popup open briefly then close
+    applyFilters();
+  }
+}
+
+function clearDateFilter() {
+  dateFrom = null; dateTo = null; calSelecting = 'from';
+  updateCalBtn();
+  renderCalendar();
+  applyFilters();
+}
+
+function updateCalBtn() {
+  const label = document.getElementById('calLabel');
+  const btn   = document.getElementById('calBtn');
+  if (dateFrom && dateTo) {
+    label.textContent = fmtDateShort(dateFrom) + ' → ' + fmtDateShort(dateTo);
+    btn.classList.add('border-zinc-900','text-zinc-900');
+  } else if (dateFrom) {
+    label.textContent = 'Desde ' + fmtDateShort(dateFrom) + '…';
+  } else {
+    label.textContent = 'Todas las fechas';
+    btn.classList.remove('border-zinc-900','text-zinc-900');
+  }
+}
+
+function fmtDateShort(iso) {
+  const dt = new Date(iso + 'T12:00:00');
+  return dt.toLocaleDateString('es', { day: 'numeric', month: 'short' });
+}
+
 // ══════════════════════════════════════════════════════
-// UPLOAD
+// UPLOAD & INIT
 // ══════════════════════════════════════════════════════
+window.addEventListener('load', async () => {
+  try {
+    const res = await fetch('/data');
+    const data = await res.json();
+    if (!data.empty) {
+      APP = { ...data, fileName: 'historial acumulado' };
+      renderDashboard();
+      updateDateRange();
+    }
+  } catch(e) { /* servidor no disponible, mostrar pantalla de carga */ }
+});
+
 function onDragOver(e) { e.preventDefault(); document.getElementById('dropZone').classList.add('drag-over'); }
 function onDragLeave() { document.getElementById('dropZone').classList.remove('drag-over'); }
 function onDrop(e) {
@@ -242,165 +450,49 @@ function showLoading(on) {
   document.getElementById('uploadLoading').classList.toggle('flex', on);
 }
 
-function processFile(file) {
+async function processFile(file) {
   document.getElementById('uploadError').classList.add('hidden');
   showLoading(true);
-  const reader = new FileReader();
-  reader.onload = (e) => {
-    try {
-      const wb = XLSX.read(e.target.result, { type: 'array', cellDates: true });
-      const parsed = parseWorkbook(wb);
-      APP = { ...parsed, fileName: file.name };
-      renderDashboard();
-    } catch (err) {
-      showLoading(false);
-      const el = document.getElementById('uploadError');
-      el.textContent = 'Error: ' + err.message;
-      el.classList.remove('hidden');
-    }
-  };
-  reader.readAsArrayBuffer(file);
+  try {
+    const formData = new FormData();
+    formData.append('file', file);
+    const res = await fetch('/upload', { method: 'POST', body: formData });
+    const data = await res.json();
+    if (data.error) throw new Error(data.error);
+    APP = { ...data, fileName: file.name };
+    renderDashboard();
+    updateDateRange();
+  } catch(err) {
+    showLoading(false);
+    const el = document.getElementById('uploadError');
+    el.textContent = 'Error: ' + err.message;
+    el.classList.remove('hidden');
+  }
 }
 
-function resetApp() {
+function showUpload() {
   document.getElementById('dashboard').classList.add('hidden');
   document.getElementById('uploadScreen').classList.remove('hidden');
   document.getElementById('fileInput').value = '';
   showLoading(false);
+}
+
+async function confirmReset() {
+  if (!confirm('¿Borrar todo el historial acumulado? Esta acción no se puede deshacer.')) return;
+  await fetch('/reset', { method: 'POST' });
   Object.values(charts).forEach(c => { try { c.destroy(); } catch(e){} });
   charts = {};
+  document.getElementById('dashboard').classList.add('hidden');
+  document.getElementById('uploadScreen').classList.remove('hidden');
+  showLoading(false);
 }
 
-// ══════════════════════════════════════════════════════
-// DATA PROCESSING
-// ══════════════════════════════════════════════════════
-function normalize(text) {
-  if (!text) return '';
-  return String(text).trim()
-    .normalize('NFKD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase();
-}
-
-function parseScheduleTime(val) {
-  if (!val) return null;
-  const s = String(val).trim().toUpperCase();
-  if (s === 'DESCANSO') return 'DESCANSO';
-  if (s === 'DISPONIBLE') return 'DISPONIBLE';
-  const m = s.match(/^(\d{1,2}):(\d{2})/);
-  if (m) return { h: parseInt(m[1]), m: parseInt(m[2]) };
-  return null;
-}
-
-function findMatch(schedName, nameMap) {
-  const parts = normalize(schedName).split(/\s+/);
-  let best = null, bestScore = 0;
-  for (const [normFull, origFull] of nameMap) {
-    const words = normFull.split(/\s+/);
-    let score = 0;
-    for (const p of parts) {
-      if (words.some(w => w === p || w.startsWith(p) || p.startsWith(w))) score++;
-    }
-    if (score === parts.length && score > bestScore) { best = origFull; bestScore = score; }
-  }
-  return best;
-}
-
-function isoDate(dt) {
-  if (!dt || !(dt instanceof Date)) return null;
-  return dt.getFullYear() + '-' +
-    String(dt.getMonth() + 1).padStart(2, '0') + '-' +
-    String(dt.getDate()).padStart(2, '0');
-}
-
-function parseWorkbook(wb) {
-  const ws1 = wb.Sheets[wb.SheetNames[0]];
-  const rows1 = XLSX.utils.sheet_to_json(ws1, { header: 1, raw: true, defval: null });
-
-  // Build name map and attendance
-  const nameMap = new Map();
-  const attendance = new Map(); // origName -> Map(dateISO -> Date)
-
-  for (let i = 1; i < rows1.length; i++) {
-    const row = rows1[i];
-    const name = row[1];
-    const at = row[5];
-    if (!name || name === 'stranger' || !(at instanceof Date)) continue;
-    const norm = normalize(name);
-    if (!nameMap.has(norm)) nameMap.set(norm, name);
-    const d = isoDate(at);
-    if (!d) continue;
-    if (!attendance.has(name)) attendance.set(name, new Map());
-    const dayMap = attendance.get(name);
-    if (!dayMap.has(d) || at < dayMap.get(d)) dayMap.set(d, at);
-  }
-
-  // Parse schedule
-  const ws2 = wb.Sheets[wb.SheetNames[1]];
-  const rows2 = XLSX.utils.sheet_to_json(ws2, { header: 1, raw: true, defval: null });
-
-  const dateRow = rows2[1] || [];
-  const scheduleDates = [];
-  for (let c = 2; c < dateRow.length; c++) {
-    const v = dateRow[c];
-    scheduleDates.push(v instanceof Date ? isoDate(v) : null);
-  }
-
-  // Only evaluate days that actually have Face ID data
-  let maxFaceDate = null;
-  for (const dayMap of attendance.values())
-    for (const d of dayMap.keys())
-      if (!maxFaceDate || d > maxFaceDate) maxFaceDate = d;
-
-  const allDates = scheduleDates.filter(d => d && (!maxFaceDate || d <= maxFaceDate));
-
-  const results = [];
-  for (let r = 2; r < rows2.length; r++) {
-    const row = rows2[r];
-    if (!row[0]) continue;
-    const dispName = String(row[0]).trim();
-    const funcLabel = row[1] ? String(row[1]).trim() : '';
-    const fullName = findMatch(dispName, nameMap);
-
-    const days = [];
-    for (let idx = 0; idx < scheduleDates.length; idx++) {
-      const dateISO = scheduleDates[idx];
-      if (!dateISO || (maxFaceDate && dateISO > maxFaceDate)) continue;
-      const sched = parseScheduleTime(row[2 + idx] ?? null);
-      const info = { date: dateISO, scheduled: null, arrived: null, status: 'SIN_TURNO', diffMs: null };
-
-      if (sched === 'DESCANSO')   { info.status = 'DESCANSO'; }
-      else if (sched === 'DISPONIBLE') { info.status = 'DISPONIBLE'; }
-      else if (!sched)             { info.status = 'SIN_TURNO'; }
-      else {
-        const [yr, mo, dy] = dateISO.split('-').map(Number);
-        const schedDt = new Date(yr, mo - 1, dy, sched.h, sched.m, 0);
-        info.scheduled = String(sched.h).padStart(2,'0') + ':' + String(sched.m).padStart(2,'0');
-        const arrivedDt = (fullName && attendance.has(fullName)) ? attendance.get(fullName).get(dateISO) : null;
-        if (!arrivedDt) {
-          info.status = 'AUSENTE';
-        } else {
-          info.arrived = arrivedDt.toTimeString().slice(0, 8);
-          const diffMs = arrivedDt.getTime() - schedDt.getTime();
-          info.diffMs = diffMs;
-          info.status = diffMs <= GRACE_MS ? 'A_TIEMPO' : 'TARDE';
-        }
-      }
-      days.push(info);
-    }
-    results.push({ name: dispName, fullName, function: funcLabel, days });
-  }
-
-  // Stats
-  const stats = { A_TIEMPO: 0, TARDE: 0, AUSENTE: 0, DESCANSO: 0, DISPONIBLE: 0, SIN_TURNO: 0 };
-  let lateMs = 0, lateCnt = 0;
-  for (const p of results) for (const d of p.days) {
-    stats[d.status] = (stats[d.status] || 0) + 1;
-    if (d.status === 'TARDE' && d.diffMs != null) { lateMs += d.diffMs; lateCnt++; }
-  }
-  stats.avgLateMs = lateCnt > 0 ? lateMs / lateCnt : 0;
-
-  return { results, dates: allDates, stats };
+function updateDateRange() {
+  if (!APP.dates || !APP.dates.length) return;
+  const fmt = d => new Date(d + 'T12:00:00').toLocaleDateString('es', { day: 'numeric', month: 'short' });
+  const label = document.getElementById('dateRangeLabel');
+  label.textContent = fmt(APP.dates[0]) + ' → ' + fmt(APP.dates[APP.dates.length - 1]);
+  label.classList.remove('hidden');
 }
 
 // ══════════════════════════════════════════════════════
@@ -411,8 +503,14 @@ function renderDashboard() {
   document.getElementById('dashboard').classList.remove('hidden');
   document.getElementById('fileLabel').textContent = APP.fileName;
   currentAnalystFilter = 'ALL';
+  dateFrom = null; dateTo = null;
+  if (APP.dates.length) {
+    const first = APP.dates[0].split('-');
+    calYear = parseInt(first[0]); calMonth = parseInt(first[1]) - 1;
+  }
   sortCol = null; sortDir = 1;
   currentTab = 'detail';
+  updateCalBtn();
 
   const sel = document.getElementById('filterAnalyst');
   sel.innerHTML = '<option value="ALL">Todos los analistas</option>';
@@ -434,28 +532,31 @@ function applyFilters() {
 }
 
 function getFiltered() {
-  return APP.results.filter(p => {
-    if (currentAnalystFilter !== 'ALL' && p.name !== currentAnalystFilter) return false;
-    return true;
-  });
+  return APP.results.filter(p =>
+    currentAnalystFilter === 'ALL' || p.name === currentAnalystFilter
+  );
 }
 
 function renderAll() {
-  const data = getFiltered();
-  renderKPIs(data);
-  renderCharts(data);
-  renderTable(data);
+  const data  = getFiltered();
+  const dates = getFilteredDates();
+  renderKPIs(data, dates);
+  renderCharts(data, dates);
+  renderTable(data, dates);
+  const totalDays = data.reduce((a,p) => a + p.days.filter(d => dates.includes(d.date) && d.status !== 'SIN_TURNO').length, 0);
   document.getElementById('filterInfo').textContent =
-    data.length + ' analistas · ' + data.reduce((a,p) => a + p.days.length, 0) + ' registros';
+    data.length + ' analistas · ' + dates.length + ' días · ' + totalDays + ' registros';
   document.getElementById('footerText').textContent =
-    'Generado ' + new Date().toLocaleString('es') + ' · Primer registro del día · Gavela 10 min';
+    'Generado ' + new Date().toLocaleString('es') + ' · Primer registro del día · Gavela 5 min';
 }
 
 // ── KPIs ─────────────────────────────────────────────
-function renderKPIs(data) {
+function renderKPIs(data, dates) {
+  const dateSet = new Set(dates);
   const s = { A_TIEMPO: 0, TARDE: 0, AUSENTE: 0 };
   let lateMs = 0, lateCnt = 0, earlyMs = 0, earlyCnt = 0;
   for (const p of data) for (const d of p.days) {
+    if (!dateSet.has(d.date)) continue;
     if (d.status in s) s[d.status]++;
     if (d.status === 'TARDE' && d.diffMs != null) { lateMs += d.diffMs; lateCnt++; }
     if (d.status === 'A_TIEMPO' && d.diffMs != null && d.diffMs < 0) { earlyMs += Math.abs(d.diffMs); earlyCnt++; }
@@ -470,16 +571,16 @@ function renderKPIs(data) {
   if (currentAnalystFilter === 'ALL') {
     let best = null, worst = null, bScore = -1, wScore = 101;
     for (const p of data) {
-      const rel = p.days.filter(d => ['A_TIEMPO','TARDE','AUSENTE'].includes(d.status));
+      const rel = p.days.filter(d => dateSet.has(d.date) && ['A_TIEMPO','TARDE','AUSENTE'].includes(d.status));
       if (!rel.length) continue;
-      const sc = Math.round(p.days.filter(d => d.status==='A_TIEMPO').length / rel.length * 100);
+      const sc = Math.round(p.days.filter(d => dateSet.has(d.date) && d.status==='A_TIEMPO').length / rel.length * 100);
       if (sc > bScore) { bScore = sc; best = p.name; }
       if (sc < wScore) { wScore = sc; worst = p.name; }
     }
     kpi5 = { label:'Mejor puntualidad', value: best ? bScore+'%' : '—', color:'#16a34a', sub: best ? best.split(' ')[0] : '' };
     kpi6 = { label:'Más tardanzas',     value: worst ? wScore+'%' : '—', color:'#dc2626', sub: worst ? worst.split(' ')[0] : '' };
   } else {
-    const allLate = data.flatMap(p => p.days.filter(d => d.status==='TARDE' && d.diffMs!=null).map(d => d.diffMs));
+    const allLate = data.flatMap(p => p.days.filter(d => dateSet.has(d.date) && d.status==='TARDE' && d.diffMs!=null).map(d => d.diffMs));
     const maxLateMs = allLate.length ? Math.max(...allLate) : null;
     const maxLate = maxLateMs != null ? Math.floor(maxLateMs/60000)+'m '+Math.floor((maxLateMs%60000)/1000)+'s' : '—';
     const descansos = data.reduce((a,p) => a + p.days.filter(d=>d.status==='DESCANSO').length, 0);
@@ -505,13 +606,14 @@ function renderKPIs(data) {
 }
 
 // ── Charts ───────────────────────────────────────────
-function renderCharts(data) {
+function renderCharts(data, dates) {
   Object.values(charts).forEach(c => { try { c.destroy(); } catch(e){} });
   charts = {};
+  const dateSet = new Set(dates);
 
   // Donut
   const s = { A_TIEMPO:0, TARDE:0, AUSENTE:0, DESCANSO:0 };
-  for (const p of data) for (const d of p.days) { if (d.status in s) s[d.status]++; }
+  for (const p of data) for (const d of p.days) { if (dateSet.has(d.date) && d.status in s) s[d.status]++; }
   charts.donut = new Chart(document.getElementById('chartDonut'), {
     type: 'doughnut',
     data: { labels:['A tiempo','Tarde','Ausente','Descanso'],
@@ -522,20 +624,20 @@ function renderCharts(data) {
 
   // Stacked bar by day
   const dayMap = {};
-  APP.dates.forEach(d => { dayMap[d] = { ok:0, late:0, abs:0 }; });
+  dates.forEach(d => { dayMap[d] = { ok:0, late:0, abs:0 }; });
   for (const p of data) for (const d of p.days) {
     if (!dayMap[d.date]) continue;
     if (d.status==='A_TIEMPO') dayMap[d.date].ok++;
     else if (d.status==='TARDE') dayMap[d.date].late++;
     else if (d.status==='AUSENTE') dayMap[d.date].abs++;
   }
-  const dayLabels = APP.dates.map(d => { const dt=new Date(d+'T12:00:00'); return dt.toLocaleDateString('es',{weekday:'short',day:'numeric'}); });
+  const dayLabels = dates.map(d => { const dt=new Date(d+'T12:00:00'); return dt.toLocaleDateString('es',{weekday:'short',day:'numeric'}); });
   charts.bar = new Chart(document.getElementById('chartBar'), {
     type:'bar',
     data:{ labels:dayLabels, datasets:[
-      { label:'A tiempo', data:APP.dates.map(d=>dayMap[d]?.ok||0), backgroundColor:'#22c55e', borderRadius:3 },
-      { label:'Tarde',    data:APP.dates.map(d=>dayMap[d]?.late||0), backgroundColor:'#ef4444', borderRadius:3 },
-      { label:'Ausente',  data:APP.dates.map(d=>dayMap[d]?.abs||0), backgroundColor:'#e4e4e7', borderRadius:3 }
+      { label:'A tiempo', data:dates.map(d=>dayMap[d]?.ok||0), backgroundColor:'#22c55e', borderRadius:3 },
+      { label:'Tarde',    data:dates.map(d=>dayMap[d]?.late||0), backgroundColor:'#ef4444', borderRadius:3 },
+      { label:'Ausente',  data:dates.map(d=>dayMap[d]?.abs||0), backgroundColor:'#e4e4e7', borderRadius:3 }
     ]},
     options:{ plugins:{ legend:{ labels:{ boxWidth:8, font:{size:11}, padding:8 } } },
       scales:{ x:{ stacked:true, grid:{display:false} }, y:{ stacked:true, ticks:{stepSize:1} } },
@@ -544,8 +646,8 @@ function renderCharts(data) {
 
   // Punctuality bars (custom HTML)
   const scores = data.map(p => {
-    const rel = p.days.filter(d => ['A_TIEMPO','TARDE','AUSENTE'].includes(d.status));
-    return { name:p.name, score: rel.length ? Math.round(p.days.filter(d=>d.status==='A_TIEMPO').length/rel.length*100) : null };
+    const rel = p.days.filter(d => dateSet.has(d.date) && ['A_TIEMPO','TARDE','AUSENTE'].includes(d.status));
+    return { name:p.name, score: rel.length ? Math.round(p.days.filter(d=>dateSet.has(d.date)&&d.status==='A_TIEMPO').length/rel.length*100) : null };
   }).filter(x=>x.score!==null).sort((a,b)=>b.score-a.score);
 
   document.getElementById('punctualityList').innerHTML = scores.map(s => {
@@ -562,8 +664,8 @@ function renderCharts(data) {
   // A tiempo vs Tarde por analista — HTML scrollable list
   const analystStatus = data.map(p => ({
     name: p.name.split(' ')[0],
-    ok:   p.days.filter(d => d.status === 'A_TIEMPO').length,
-    late: p.days.filter(d => d.status === 'TARDE').length,
+    ok:   p.days.filter(d => dateSet.has(d.date) && d.status === 'A_TIEMPO').length,
+    late: p.days.filter(d => dateSet.has(d.date) && d.status === 'TARDE').length,
   })).filter(d => d.ok + d.late > 0).sort((a,b) => b.late - a.late);
 
   document.getElementById('analystStatusList').innerHTML = analystStatus.map(d => {
@@ -588,7 +690,7 @@ function switchTab(tab) {
   currentTab = tab;
   document.getElementById('tabDetail').classList.toggle('active', tab==='detail');
   document.getElementById('tabGrid').classList.toggle('active', tab==='grid');
-  renderTable(getFiltered());
+  renderTable(getFiltered(), getFilteredDates());
 }
 
 function fmtMs(ms) {
@@ -635,14 +737,16 @@ const BADGE = {
   SIN_TURNO: `<span class="badge badge-none">—</span>`,
 };
 
-function renderTable(data) {
-  if (currentTab === 'detail') renderDetail(data);
-  else renderGrid(data);
+function renderTable(data, dates) {
+  if (currentTab === 'detail') renderDetail(data, dates);
+  else renderGrid(data, dates);
 }
 
-function renderDetail(data) {
+function renderDetail(data, dates) {
+  const dateSet = new Set(dates);
   let rows = [];
   for (const p of data) for (const d of p.days) {
+    if (!dateSet.has(d.date)) continue;
     if (d.status === 'SIN_TURNO') continue;
     rows.push({ ...d, pName: p.name, pFunc: p.function });
   }
@@ -699,8 +803,8 @@ function renderDetail(data) {
     </table>`;
 }
 
-function renderGrid(data) {
-  const hdrs = APP.dates.map(d => {
+function renderGrid(data, dates) {
+  const hdrs = dates.map(d => {
     const dt = new Date(d+'T12:00:00');
     return { dow: dt.toLocaleDateString('es',{weekday:'short'}), day: dt.toLocaleDateString('es',{day:'numeric',month:'short'}) };
   });
@@ -716,14 +820,15 @@ function renderGrid(data) {
       </tr></thead>
       <tbody>
         ${data.map(p => {
-          const rel = p.days.filter(d => ['A_TIEMPO','TARDE','AUSENTE'].includes(d.status));
-          const sc = rel.length ? Math.round(p.days.filter(d=>d.status==='A_TIEMPO').length/rel.length*100) : null;
+          const dateSet2 = new Set(dates);
+          const rel = p.days.filter(d => dateSet2.has(d.date) && ['A_TIEMPO','TARDE','AUSENTE'].includes(d.status));
+          const sc = rel.length ? Math.round(p.days.filter(d=>dateSet2.has(d.date)&&d.status==='A_TIEMPO').length/rel.length*100) : null;
           const sc_c = sc==null?'#a1a1aa':sc>=80?'#16a34a':sc>=60?'#d97706':'#dc2626';
-          const personNet = p.days.filter(d=>d.status==='TARDE'&&d.diffMs!=null).reduce((a,d)=>a+Math.max(0,d.diffMs-GRACE_MS),0);
+          const personNet = p.days.filter(d=>dateSet2.has(d.date)&&d.status==='TARDE'&&d.diffMs!=null).reduce((a,d)=>a+Math.max(0,d.diffMs-GRACE_MS),0);
           return `<tr>
             <td class="td font-medium sticky left-0 bg-white z-10 px-5 text-sm">${p.name}</td>
             <td class="td text-zinc-400 hidden md:table-cell">${p.function}</td>
-            ${p.days.filter(d=>APP.dates.includes(d.date)).map(d => {
+            ${p.days.filter(d=>dates.includes(d.date)).map(d => {
               let bg = '#fafafa', inner = '<span class="text-zinc-300">—</span>';
               if (d.status==='A_TIEMPO') {
                 bg='#f0fdf4';
@@ -752,7 +857,7 @@ function renderGrid(data) {
         <tr class="bg-zinc-50 border-t-2 border-zinc-200">
           <td class="td font-semibold text-xs text-zinc-500 px-5 sticky left-0 bg-zinc-50">Total tarde neto</td>
           <td class="td hidden md:table-cell"></td>
-          ${APP.dates.map(date => {
+          ${dates.map(date => {
             const dayNet = data.reduce((a,p) => {
               const d = p.days.find(x=>x.date===date);
               return a + (d&&d.status==='TARDE'&&d.diffMs!=null ? Math.max(0,d.diffMs-GRACE_MS) : 0);
@@ -769,7 +874,7 @@ function renderGrid(data) {
 function sortTable(col) {
   sortDir = sortCol === col ? sortDir * -1 : 1;
   sortCol = col;
-  renderTable(getFiltered());
+  renderTable(getFiltered(), getFilteredDates());
 }
 </script>
 </body>
